@@ -53,7 +53,9 @@ export default function AdminPreRegistrationsPage() {
       if (districtFilter !== "All") params.set("district", districtFilter);
       if (casteFilter !== "All") params.set("caste", casteFilter);
 
-      const res = await fetch('/api/admin/preregistrations?' + params.toString());
+      const res = await fetch('/api/admin/preregistrations?' + params.toString(), {
+        cache: "no-store",
+      });
       if (res.ok) {
         const json = await res.json();
         setRecords(json.records || []);

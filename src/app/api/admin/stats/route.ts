@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getAllPreRegistrations, getPreRegistrationStats } from "@/lib/preregistration";
+import { getPreRegistrationStats } from "@/lib/preregistration";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
@@ -55,8 +57,7 @@ export async function GET() {
     const totalRevenue = subscriptions.reduce((sum, s) => sum + (s.amount || 0), 0);
     const premiumUsersCount = subscriptions.filter(s => s.plan !== "FREE").length;
 
-    const preregStats = getPreRegistrationStats();
-    const allPreReg = getAllPreRegistrations();
+    const preregStats = await getPreRegistrationStats();
 
     return NextResponse.json({
       success: true,
@@ -88,41 +89,7 @@ export async function GET() {
       }))
     });
   } catch (error) {
-    console.warn("Admin stats DB fallback to registry:", error);
-    try {
-      const preregStats = getPreRegistrationStats();
-      const allPreReg = getAllPreRegistrations();
-      return NextResponse.json({
-        success: true,
-        preregStats,
-        stats: {
-          totalUsers: preregStats.total,
-          totalProfiles: preregStats.total,
-          verifiedProfiles: preregStats.total,
-          unverifiedProfiles: 0,
-          maleProfiles: preregStats.maleCount,
-          femaleProfiles: preregStats.femaleCount,
-          totalInterests: 0,
-          totalShortlists: 0,
-          premiumUsersCount: 0,
-          totalRevenue: 0,
-          totalPreRegistrations: preregStats.total,
-          todayPreRegistrations: preregStats.todayCount
-        },
-        recentUsers: allPreReg.slice(0, 8).map(r => ({
-          id: r.priorityPass,
-          name: `${r.fullName} ${r.surname || ""}`.trim(),
-          email: r.email || r.mobile,
-          role: "USER",
-          gender: r.gender || "Not specified",
-          city: r.district || "Karnataka",
-          isVerified: true,
-          photo: r.photoUrl || null,
-          joinedAt: r.createdAt
-        }))
-      });
-    } catch {
-      return NextResponse.json({ error: "Failed to load admin stats" }, { status: 500 });
-    }
+    console.error("Admin stats DB error:", error);
+    return NextResponse.json({ error: "Failed to load admin stats" }, { status: 500 });
   }
 }

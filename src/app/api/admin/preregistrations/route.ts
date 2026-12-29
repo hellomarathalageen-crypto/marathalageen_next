@@ -7,6 +7,8 @@ import {
   generatePreRegistrationsCsv
 } from "@/lib/preregistration";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -21,7 +23,7 @@ export async function GET(req: Request) {
     const gender = searchParams.get("gender");
     const caste = searchParams.get("caste");
 
-    let records = getAllPreRegistrations();
+    let records = await getAllPreRegistrations();
 
     // Filters
     if (query) {
@@ -57,7 +59,7 @@ export async function GET(req: Request) {
 
     // CSV Direct Download
     if (format === "csv") {
-      const csv = generatePreRegistrationsCsv(records);
+      const csv = await generatePreRegistrationsCsv(records);
       const filename = `maratha_preregistrations_${new Date().toISOString().slice(0, 10)}.csv`;
 
       return new NextResponse(csv, {
@@ -68,7 +70,7 @@ export async function GET(req: Request) {
       });
     }
 
-    const stats = getPreRegistrationStats();
+    const stats = await getPreRegistrationStats();
 
     return NextResponse.json({
       success: true,

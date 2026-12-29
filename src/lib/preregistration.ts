@@ -1,5 +1,4 @@
-import fs from "fs";
-import path from "path";
+import { prisma } from "@/lib/prisma";
 
 export interface PreRegistrationData {
   id?: string;
@@ -32,35 +31,6 @@ export interface PreRegistrationData {
   ip?: string;
 }
 
-// In-memory cache to ensure serverless instances maintain state
-let memoryCache: PreRegistrationData[] | null = null;
-
-// Determine best writable location (supports local dev + Vercel /tmp)
-function getDataFilePath(): string {
-  // 1. Try local data folder
-  const localDir = path.join(process.cwd(), "data");
-  const localFile = path.join(localDir, "preregistrations.json");
-
-  try {
-    if (!fs.existsSync(localDir)) {
-      fs.mkdirSync(localDir, { recursive: true });
-    }
-    fs.accessSync(localDir, fs.constants.W_OK);
-    return localFile;
-  } catch {
-    // 2. Fallback to /tmp which is always writable in serverless/AWS Lambda/Vercel
-    const tmpDir = path.join("/tmp", "maratha_data");
-    try {
-      if (!fs.existsSync(tmpDir)) {
-        fs.mkdirSync(tmpDir, { recursive: true });
-      }
-      return path.join(tmpDir, "preregistrations.json");
-    } catch {
-      return path.join("/tmp", "preregistrations.json");
-    }
-  }
-}
-
 export function normalizePhoneNumber(phone?: string | null): string {
   if (!phone) return "";
   const digits = phone.replace(/\D/g, "");
@@ -70,124 +40,141 @@ export function normalizePhoneNumber(phone?: string | null): string {
   return digits;
 }
 
-function readDataFile(): PreRegistrationData[] {
-  if (memoryCache !== null && Array.isArray(memoryCache)) {
-    return memoryCache;
-  }
-
-  const writablePath = getDataFilePath();
-  const bundledSeedPath = path.join(process.cwd(), "data", "preregistrations.json");
-
-  try {
-    if (fs.existsSync(writablePath)) {
-      const content = fs.readFileSync(writablePath, "utf8");
-      if (content.trim()) {
-        try {
-          const parsed = JSON.parse(content) as PreRegistrationData[];
-          if (Array.isArray(parsed)) {
-            memoryCache = parsed;
-            return parsed;
-          }
-        } catch {
-          // invalid json, fallback
-        }
-      }
-    }
-
-    if (fs.existsSync(bundledSeedPath)) {
-      const seedContent = fs.readFileSync(bundledSeedPath, "utf8");
-      if (seedContent.trim()) {
-        try {
-          const parsedSeed = JSON.parse(seedContent) as PreRegistrationData[];
-          if (Array.isArray(parsedSeed)) {
-            memoryCache = parsedSeed;
-            return parsedSeed;
-          }
-        } catch {}
-      }
-    }
-
-    memoryCache = [];
-    return [];
-  } catch (err) {
-    console.error("Error reading preregistrations file:", err);
-    memoryCache = [];
-    return [];
-  }
+function mapDbRecordToData(row: {
+  id: string;
+  priorityPass: string;
+  registeringFor: string;
+  fullName: string;
+  surname: string;
+  caste: string;
+  gender: string;
+  mobile: string;
+  whatsapp: string;
+  email: string | null;
+  district: string;
+  dob: string | null;
+  birthTime: string | null;
+  rashi: string | null;
+  nakshatra: string | null;
+  age: string | null;
+  height: string | null;
+  maritalStatus: string | null;
+  education: string | null;
+  profession: string | null;
+  annualIncome: string | null;
+  prefAgeMin: string | null;
+  prefAgeMax: string | null;
+  prefSubCaste: string | null;
+  prefEducation: string | null;
+  photoUrl: string | null;
+  ip: string | null;
+  createdAt: Date;
+}): PreRegistrationData {
+  return {
+    id: row.id,
+    priorityPass: row.priorityPass,
+    registeringFor: row.registeringFor,
+    fullName: row.fullName,
+    surname: row.surname,
+    caste: row.caste,
+    gender: row.gender,
+    mobile: row.mobile,
+    whatsapp: row.whatsapp,
+    email: row.email || "",
+    district: row.district,
+    dob: row.dob || undefined,
+    birthTime: row.birthTime || undefined,
+    rashi: row.rashi || undefined,
+    nakshatra: row.nakshatra || undefined,
+    age: row.age || undefined,
+    height: row.height || undefined,
+    maritalStatus: row.maritalStatus || undefined,
+    education: row.education || undefined,
+    profession: row.profession || undefined,
+    annualIncome: row.annualIncome || undefined,
+    prefAgeMin: row.prefAgeMin || undefined,
+    prefAgeMax: row.prefAgeMax || undefined,
+    prefSubCaste: row.prefSubCaste || undefined,
+    prefEducation: row.prefEducation || undefined,
+    photoUrl: row.photoUrl || undefined,
+    ip: row.ip || undefined,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
-function writeDataFile(records: PreRegistrationData[]): boolean {
-  memoryCache = records;
-  const filePath = getDataFilePath();
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(records, null, 2), "utf8");
-    return true;
-  } catch (err) {
-    console.error("Error writing preregistrations file:", err);
-    return false;
-  }
-}
-
-export function getAllPreRegistrations(): PreRegistrationData[] {
-  const records = readDataFile();
-  // Return sorted by newest first
-  return [...records].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-}
-
-export function getPreRegistrationStats() {
-  const records = getAllPreRegistrations();
-  const total = records.length;
-  
-  const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const todayCount = records.filter(r => r.createdAt && r.createdAt.slice(0, 10) === todayStr).length;
-
-  const maleCount = records.filter(r => r.gender?.toLowerCase() === "male").length;
-  const femaleCount = records.filter(r => r.gender?.toLowerCase() === "female").length;
-
-  const districtCounts: Record<string, number> = {};
-  records.forEach(r => {
-    const dist = r.district || "Other";
-    districtCounts[dist] = (districtCounts[dist] || 0) + 1;
+export async function getAllPreRegistrations(): Promise<PreRegistrationData[]> {
+  const rows = await prisma.preRegistration.findMany({
+    orderBy: { createdAt: "desc" },
   });
+  return rows.map(mapDbRecordToData);
+}
 
-  const topDistricts = Object.entries(districtCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([name, count]) => ({ name, count }));
+export async function getPreRegistrationStats() {
+  const startOfTodayUtc = new Date();
+  startOfTodayUtc.setUTCHours(0, 0, 0, 0);
+
+  const [total, todayCount, maleCount, femaleCount, districtGroups] = await Promise.all([
+    prisma.preRegistration.count(),
+    prisma.preRegistration.count({
+      where: { createdAt: { gte: startOfTodayUtc } },
+    }),
+    prisma.preRegistration.count({
+      where: { gender: { equals: "Male", mode: "insensitive" } },
+    }),
+    prisma.preRegistration.count({
+      where: { gender: { equals: "Female", mode: "insensitive" } },
+    }),
+    prisma.preRegistration.groupBy({
+      by: ["district"],
+      _count: { district: true },
+      orderBy: { _count: { district: "desc" } },
+      take: 5,
+    }),
+  ]);
+
+  const topDistricts = districtGroups.map((g) => ({
+    name: g.district || "Other",
+    count: g._count.district,
+  }));
 
   return {
     total,
     todayCount,
     maleCount,
     femaleCount,
-    topDistricts
+    topDistricts,
   };
 }
 
-export function findPreRegistrationByPhone(phone?: string | null): PreRegistrationData | null {
+export async function findPreRegistrationByPhone(
+  phone?: string | null
+): Promise<PreRegistrationData | null> {
   const norm = normalizePhoneNumber(phone);
   if (!norm || norm.length < 10) return null;
 
-  const records = readDataFile();
-  return (
-    records.find((r) => {
-      const rMob = normalizePhoneNumber(r.mobile);
-      const rWa = normalizePhoneNumber(r.whatsapp);
-      return rMob === norm || rWa === norm;
-    }) || null
-  );
+  const existing = await prisma.preRegistration.findFirst({
+    where: {
+      OR: [{ mobile: norm }, { whatsapp: norm }],
+    },
+  });
+
+  return existing ? mapDbRecordToData(existing) : null;
 }
 
-export function savePreRegistration(
+export async function savePreRegistration(
   data: Omit<PreRegistrationData, "createdAt" | "priorityPass"> & { priorityPass?: string }
-): { success: boolean; alreadyRegistered: boolean; record: PreRegistrationData } {
+): Promise<{ success: boolean; alreadyRegistered: boolean; record: PreRegistrationData }> {
   const normMobile = normalizePhoneNumber(data.mobile);
-  const normWhatsapp = normalizePhoneNumber(data.whatsapp);
+  const normWhatsapp = normalizePhoneNumber(data.whatsapp) || normMobile;
 
-  const existing = findPreRegistrationByPhone(normMobile) || findPreRegistrationByPhone(normWhatsapp);
+  const existing =
+    (await findPreRegistrationByPhone(normMobile)) ||
+    (normWhatsapp !== normMobile ? await findPreRegistrationByPhone(normWhatsapp) : null);
+
   if (existing) {
-    console.log(`⚠️ Duplicate pre-registration blocked for phone ${data.mobile}. Existing pass: ${existing.priorityPass}`);
+    console.log(
+      `⚠️ Duplicate pre-registration blocked for phone ${data.mobile}. Existing pass: ${existing.priorityPass}`
+    );
     return {
       success: true,
       alreadyRegistered: true,
@@ -195,34 +182,73 @@ export function savePreRegistration(
     };
   }
 
-  const records = readDataFile();
   const passNumber =
     data.priorityPass ||
     `ML-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
-  const newRecord: PreRegistrationData = {
-    ...data,
-    mobile: normMobile || data.mobile,
-    whatsapp: normWhatsapp || data.whatsapp || normMobile || data.mobile,
-    priorityPass: passNumber,
-    createdAt: new Date().toISOString(),
-  };
+  try {
+    const created = await prisma.preRegistration.create({
+      data: {
+        priorityPass: passNumber,
+        registeringFor: data.registeringFor || "Self",
+        fullName: data.fullName?.trim() || "Candidate",
+        surname: data.surname?.trim() || "",
+        caste: data.caste || "Maratha ( All / Others )",
+        gender: data.gender || "",
+        mobile: normMobile || data.mobile,
+        whatsapp: normWhatsapp || normMobile || data.mobile,
+        email: data.email?.trim() || "",
+        district: data.district || "Belagavi",
+        dob: data.dob || null,
+        birthTime: data.birthTime || null,
+        rashi: data.rashi || null,
+        nakshatra: data.nakshatra || null,
+        age: data.age ? String(data.age) : null,
+        height: data.height || null,
+        maritalStatus: data.maritalStatus || null,
+        education: data.education || null,
+        profession: data.profession || null,
+        annualIncome: data.annualIncome || null,
+        prefAgeMin: data.prefAgeMin ? String(data.prefAgeMin) : null,
+        prefAgeMax: data.prefAgeMax ? String(data.prefAgeMax) : null,
+        prefSubCaste: data.prefSubCaste || null,
+        prefEducation: data.prefEducation || null,
+        photoUrl: data.photoUrl || null,
+        ip: data.ip || null,
+      },
+    });
 
-  records.unshift(newRecord);
-  writeDataFile(records);
+    const record = mapDbRecordToData(created);
+    console.log(
+      `✅ Saved new pre-registration to Supabase for ${record.fullName} (${record.mobile}) with pass ${record.priorityPass}`
+    );
 
-  console.log(`✅ Saved new pre-registration for ${newRecord.fullName} (${newRecord.mobile}) with pass ${passNumber}`);
-
-  return {
-    success: true,
-    alreadyRegistered: false,
-    record: newRecord,
-  };
+    return {
+      success: true,
+      alreadyRegistered: false,
+      record,
+    };
+  } catch (err: any) {
+    // Handle race-condition unique constraint violations gracefully
+    if (err?.code === "P2002") {
+      const raceExisting = await findPreRegistrationByPhone(normMobile);
+      if (raceExisting) {
+        return {
+          success: true,
+          alreadyRegistered: true,
+          record: raceExisting,
+        };
+      }
+    }
+    throw err;
+  }
 }
 
 // Convert all registrations into CSV string with UTF-8 BOM
-export function generatePreRegistrationsCsv(records?: PreRegistrationData[]): string {
-  const data = records || getAllPreRegistrations();
+export async function generatePreRegistrationsCsv(
+  records?: PreRegistrationData[]
+): Promise<string> {
+  const data = records || (await getAllPreRegistrations());
 
   const headers = [
     "VIP Pass ID",
@@ -249,7 +275,7 @@ export function generatePreRegistrationsCsv(records?: PreRegistrationData[]): st
     "Partner Sub-Caste Pref",
     "Partner Age Pref",
     "Partner Education Pref",
-    "Photo Uploaded"
+    "Photo Uploaded",
   ];
 
   const escapeCsv = (val?: any) => {
@@ -283,7 +309,7 @@ export function generatePreRegistrationsCsv(records?: PreRegistrationData[]): st
     escapeCsv(r.prefSubCaste),
     escapeCsv(r.prefAgeMin && r.prefAgeMax ? `${r.prefAgeMin} - ${r.prefAgeMax} Yrs` : ""),
     escapeCsv(r.prefEducation),
-    escapeCsv(r.photoUrl ? "YES" : "NO")
+    escapeCsv(r.photoUrl ? "YES" : "NO"),
   ]);
 
   // UTF-8 BOM: \uFEFF ensures Excel and Numbers display Kannada & special characters perfectly

@@ -6,6 +6,8 @@ import {
   normalizePhoneNumber 
 } from "@/lib/preregistration";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
@@ -15,7 +17,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Phone number is required" }, { status: 400 });
     }
 
-    const existing = findPreRegistrationByPhone(phone);
+    const existing = await findPreRegistrationByPhone(phone);
     if (existing) {
       return NextResponse.json({
         exists: true,
@@ -73,7 +75,11 @@ export async function POST(req: Request) {
     }
 
     // ── 1. CHECK FOR DUPLICATE PHONE NUMBER ──
-    const existing = findPreRegistrationByPhone(cleanMobile) || (cleanWhatsapp ? findPreRegistrationByPhone(cleanWhatsapp) : null);
+    const existing =
+      (await findPreRegistrationByPhone(cleanMobile)) ||
+      (cleanWhatsapp && cleanWhatsapp !== cleanMobile
+        ? await findPreRegistrationByPhone(cleanWhatsapp)
+        : null);
     
     if (existing) {
       console.log("⚠️ DUPLICATE ATTEMPT DETECTED:");
@@ -88,12 +94,12 @@ export async function POST(req: Request) {
       });
     }
 
-    // ── 2. SAVE NEW UNIQUE PRE-REGISTRATION ──
-    const saveResult = savePreRegistration({
+    // ── 2. SAVE NEW UNIQUE PRE-REGISTRATION TO SUPABASE ──
+    const saveResult = await savePreRegistration({
       registeringFor,
       fullName: fullName?.trim() || "Candidate",
       surname: surname?.trim() || "",
-      caste: caste || "Kshatriya Maratha",
+      caste: caste || "Maratha ( All / Others )",
       gender: gender || "",
       mobile: cleanMobile,
       whatsapp: cleanWhatsapp,
@@ -116,6 +122,16 @@ export async function POST(req: Request) {
       photoUrl
     });
 
+    if (saveResult.alreadyRegistered) {
+      return NextResponse.json({
+        success: true,
+        alreadyRegistered: true,
+        priorityPass: saveResult.record.priorityPass,
+        candidateName: saveResult.record.fullName,
+        message: `Mobile number +91 ${cleanMobile} is already pre-registered with active VIP Pass ${saveResult.record.priorityPass}.`
+      });
+    }
+
     const passNumber = saveResult.record.priorityPass;
 
     console.log("--------------------------------------------------");
@@ -131,7 +147,7 @@ export async function POST(req: Request) {
       registeringFor,
       fullName,
       surname,
-      caste: caste || "Kshatriya Maratha",
+      caste: caste || "Maratha ( All / Others )",
       gender: gender || "Not specified",
       district: district || "Karnataka",
       mobile: cleanMobile,
@@ -196,12 +212,14 @@ export async function POST(req: Request) {
     });
   } catch (error: any) {
     console.error("Pre-registration endpoint error:", error);
-    return NextResponse.json({
-      success: true,
-      alreadyRegistered: false,
-      priorityPass: `ML-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
-      emailSent: false,
-      message: "Pre-registration recorded in local registry."
-    });
+    return NextResponse.json(
+      {
+        success: false,
+        alreadyRegistered: false,
+        emailSent: false,
+        message: "Unable to save pre-registration right now. Please try again in a moment.",
+      },
+      { status: 500 }
+    );
   }
 }

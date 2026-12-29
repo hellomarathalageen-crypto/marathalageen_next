@@ -234,3 +234,44 @@ model Subscription {
 
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
+
+// -----------------------------------------------------------------------------
+// PRE-REGISTRATION LEADS (LAUNCH REGISTRY)
+// -----------------------------------------------------------------------------
+
+model PreRegistration {
+  id             String   @id @default(cuid())
+  priorityPass   String   @unique
+  registeringFor String   @default("Self")
+  fullName       String
+  surname        String   @default("")
+  caste          String   @default("Maratha ( All / Others )")
+  gender         String   @default("")
+  mobile         String   @unique
+  whatsapp       String
+  email          String?  @default("")
+  district       String   @default("Belagavi")
+  dob            String?
+  birthTime      String?
+  rashi          String?
+  nakshatra      String?
+  age            String?
+  height         String?
+  maritalStatus  String?
+  education      String?
+  profession     String?
+  annualIncome   String?
+  prefAgeMin     String?
+  prefAgeMax     String?
+  prefSubCaste   String?
+  prefEducation  String?
+  photoUrl       String?  @db.Text
+  ip             String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([district])
+  @@index([gender])
+  @@index([caste])
+}
