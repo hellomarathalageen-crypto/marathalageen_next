@@ -80,6 +80,7 @@ export default function PreRegisterPage() {
   const [priorityPass, setPriorityPass] = useState("ML-2026-VIP");
   const [emailNotice, setEmailNotice] = useState(false);
   const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
@@ -187,13 +188,20 @@ export default function PreRegisterPage() {
 
   const handleSubmit = async () => {
     setLoading(true);
+    setSubmitError(null);
     try {
       const res = await fetch("/api/preregister", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setSubmitError(
+          data?.message || "Could not save your pre-registration. Please try again."
+        );
+        return;
+      }
       if (data?.alreadyRegistered) {
         setIsAlreadyRegistered(true);
         if (data?.priorityPass) {
@@ -208,11 +216,12 @@ export default function PreRegisterPage() {
           setEmailNotice(true);
         }
       }
+      setIsSubmitted(true);
     } catch (err) {
-      console.warn("Pre-registration submission network fallback:", err);
+      console.error("Pre-registration submission error:", err);
+      setSubmitError("Network error while saving your pre-registration. Please try again.");
     } finally {
       setLoading(false);
-      setIsSubmitted(true);
     }
   };
 
@@ -222,6 +231,7 @@ export default function PreRegisterPage() {
     setIsSubmitted(false);
     setIsAlreadyRegistered(false);
     setEmailNotice(false);
+    setSubmitError(null);
     setCurrentStep(1);
     try {
       localStorage.removeItem("maratha_prereg_draft");
@@ -1493,6 +1503,12 @@ export default function PreRegisterPage() {
                                 I agree to the <Link href="/terms" className="text-[#DB1866] underline">Terms of Service</Link> and <Link href="/privacy" className="text-[#DB1866] underline">Privacy Policy</Link>.
                               </span>
                             </label>
+                          </div>
+                        )}
+
+                        {submitError && (
+                          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                            {submitError}
                           </div>
                         )}
 
